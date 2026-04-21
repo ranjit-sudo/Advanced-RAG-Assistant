@@ -1,0 +1,197 @@
+PROJECT 1: Advanced RAG Knowledge Assistant
+Tech Stack You Will Learn
+text
+
+Python | LangChain | OpenAI/Hugging Face | ChromaDB/Pinecone/Weaviate | 
+Neo4j (Graph DB) | FastAPI | NLTK/spaCy | Docker | Redis
+What This Project Is
+A production-grade Question & Answer system that can answer domain-specific questions from a large document corpus using Hybrid Retrieval (vector + keyword), chunking strategies, metadata filtering, and graph-based contextual reasoning.
+
+Think of it as a private ChatGPT trained on company documents that gives accurate, source-cited answers.
+
+Functional Requirements
+Module 1: Document Ingestion Pipeline
+What to build:
+
+Accept documents in PDF, DOCX, TXT, CSV formats
+Parse and clean raw text (remove headers, footers, page numbers, special characters)
+Apply multiple chunking strategies and let user configure which to use:
+Fixed-size chunking (e.g., 512 tokens with 50 token overlap)
+Sentence-aware chunking (split on sentence boundaries)
+Semantic chunking (group semantically similar sentences together)
+Attach metadata to every chunk:
+Source filename
+Page number
+Document category/department
+Date of document
+Chunk index
+Store chunks + metadata into Vector Database
+What NOT to do:
+
+Do NOT dump entire documents as single chunks — this kills retrieval accuracy
+Do NOT ignore overlap between chunks — context gets lost at boundaries
+Do NOT skip metadata — filtering without metadata is impossible later
+Do NOT use only one chunking strategy — show you understand tradeoffs in interviews
+Module 2: Embedding & Vector Store
+What to build:
+
+Use text-embedding-ada-002 (OpenAI) OR sentence-transformers/all-MiniLM-L6-v2 (free, Hugging Face)
+Store embeddings in ChromaDB (local, easy to start) then migrate to Pinecone (cloud, production-like)
+Build an indexing script that processes documents in batch (not one by one)
+Implement upsert logic — if document already exists, update it, don't duplicate
+What NOT to do:
+
+Do NOT use pip install chromadb and forget about persistence — configure a persistent directory
+Do NOT embed the same document twice — add a hash check before ingestion
+Do NOT hardcode API keys — use .env files and python-dotenv
+Module 3: Hybrid Retrieval Engine
+What to build:
+
+This is the most important module. Build three retrieval modes:
+
+a) Dense Retrieval (Vector Search)
+
+Convert query to embedding
+Cosine similarity search in vector DB
+Return top-K chunks (K = configurable, default 5)
+b) Sparse Retrieval (BM25 Keyword Search)
+
+Use rank_bm25 library
+Tokenize corpus and query
+Score based on term frequency
+Good for exact keyword matches (product names, IDs, specific terms)
+c) Hybrid Retrieval (Combine both)
+
+Run both retrievers independently
+Use Reciprocal Rank Fusion (RRF) formula to merge results:
+text
+
+RRF_score(d) = Σ 1/(k + rank(d))  where k=60
+Rerank merged results using a cross-encoder model (cross-encoder/ms-marco-MiniLM-L-6-v2)
+What NOT to do:
+
+Do NOT use only vector search and call it "hybrid" — interviewers will ask
+Do NOT skip reranking — initial retrieval is noisy, reranking is production standard
+Do NOT retrieve 20 chunks and send all to LLM — token costs explode; use top 3-5 after reranking
+Module 4: Metadata Filtering
+What to build:
+
+Pre-filter chunks BEFORE vector search based on metadata
+Examples:
+"Only search in HR documents"
+"Only search documents from 2024"
+"Only search documents tagged as 'finance'"
+Implement filter as query parameters in your API:
+JSON
+
+{
+  "query": "What is the leave policy?",
+  "filters": {
+    "department": "HR",
+    "year": 2024
+  }
+}
+What NOT to do:
+
+Do NOT filter AFTER retrieval — filter BEFORE to reduce search space
+Do NOT make filters mandatory — make them optional with sensible defaults
+Module 5: Graph-Based Contextual Reasoning (Neo4j)
+What to build:
+
+This is your differentiator — most RAG systems skip this
+Create a Knowledge Graph in Neo4j representing relationships between entities:
+text
+
+(Policy)-[:APPLIES_TO]->(Department)
+(Product)-[:HAS_FEATURE]->(Feature)
+(Employee)-[:BELONGS_TO]->(Team)
+When a chunk is retrieved, also traverse the graph to fetch related entities
+Combine graph context + vector retrieved chunks as final context to LLM
+Step-by-step:
+
+During ingestion, run Named Entity Recognition (NER) using spaCy to extract entities from chunks
+Create nodes and relationships in Neo4j based on extracted entities
+During retrieval, query Neo4j: "Given entity X from retrieved chunk, what is related?"
+Append graph results to vector results before sending to LLM
+What NOT to do:
+
+Do NOT make graph traversal a blocking call — run it async or parallel with vector search
+Do NOT create a graph for every tiny entity — only meaningful domain entities
+Do NOT skip this module — it's literally on your resume, interviewers WILL ask about it
+Module 6: Answer Generation with LLM
+What to build:
+
+Build a prompt template that structures the context + query properly:
+text
+
+System: You are a helpful assistant. Answer ONLY based on the provided context.
+         If the answer is not in the context, say "I don't know."
+
+Context:
+{retrieved_chunks}
+
+Graph Context:
+{graph_context}
+
+Question: {user_question}
+
+Answer:
+Stream the response back to user (don't wait for full response)
+Include source citations in the response (which document, which page)
+Implement hallucination guard: if LLM says something not in context, flag it
+What NOT to do:
+
+Do NOT say "answer based on your knowledge" — this defeats RAG purpose
+Do NOT send raw chunks without formatting — structure them clearly
+Do NOT skip citations — this is a production must-have
+Module 7: FastAPI Backend
+What to build:
+
+POST /ingest — Upload and process documents
+POST /query — Submit question, get answer with sources
+GET /documents — List all ingested documents
+DELETE /document/{id} — Remove a document from the system
+GET /health — Health check endpoint
+Add request validation using Pydantic models
+Add rate limiting (use slowapi)
+Add async endpoints throughout
+What NOT to do:
+
+Do NOT use Flask — FastAPI is on your resume and is industry standard for AI backends
+Do NOT make endpoints synchronous — use async def everywhere
+Do NOT skip input validation — always validate query length, file size, file type
+Module 8: Conversation Memory
+What to build:
+
+Store conversation history per session using Redis
+Send last 3-5 turns of conversation as part of the prompt context
+Implement session expiry (24 hours)
+Use LangChain's ConversationBufferWindowMemory or build custom with Redis
+What NOT to do:
+
+Do NOT store entire conversation forever — use a sliding window
+Do NOT use in-memory dict for sessions — it won't survive server restart
+Non-Functional Requirements
+Requirement	Target
+Query response time	< 3 seconds
+Document ingestion	Support up to 100 documents
+Concurrent users	Handle 10 simultaneous queries
+Uptime	Service should restart automatically (Docker)
+Tech You Will Learn in This Project
+Skill	Where Used
+LangChain chains, retrievers, memory	Core RAG pipeline
+Vector embeddings (dense)	OpenAI/HuggingFace embeddings
+BM25 sparse retrieval	Keyword-based search
+Reciprocal Rank Fusion	Merging retrieval results
+Cross-encoder reranking	Result quality improvement
+Neo4j Cypher queries	Graph traversal
+spaCy NER	Entity extraction
+Prompt engineering	System/user prompt design
+FastAPI async	Backend API
+ChromaDB + Pinecone	Vector store operations
+Redis	Session/conversation memory
+Docker	Containerization
+Pydantic	Data validation
+
+
+For embeddign and chat completion use AzureOpenAI API, both have different key, api endpoint and models.
